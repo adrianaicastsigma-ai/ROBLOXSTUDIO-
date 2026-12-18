@@ -1,0 +1,7 @@
+{
+  "name": "PocketStudio",
+  "image": "mcr.microsoft.com/devcontainers/python:3",
+  "postCreateCommand": "bash setup.sh",
+  "postStartCommand": "nohup python3 server.py > /tmp/pocketstudio.log 2>&1 &",
+  "forwardPorts": [8080]
+}

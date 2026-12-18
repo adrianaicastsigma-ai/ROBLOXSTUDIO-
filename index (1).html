@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>PocketStudio</title>
+<meta name="claude:search" content="PocketStudio is a mini 3D level editor in the style of Roblox Studio. Add blocks, balls and cylinders, drag them around, edit properties, press Play for simple gravity, and export a Lua script. It has a dark editor layout with a 3D viewport, Explorer and Properties panels. The interface is in Indonesian.">
+
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<style>
+:root{--bg:#1e2023;--panel:#27292d;--line:#3a3d42;--txt:#e6e8eb;--dim:#8d939b;--acc:#2f8cff}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font:13px system-ui,sans-serif;overflow:hidden}
+#app{display:grid;height:100%;grid-template-rows:auto 1fr 38%}
+#bar{display:flex;gap:6px;padding:6px;background:var(--panel);border-bottom:1px solid var(--line);overflow-x:auto}
+button{background:#33363b;color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:7px 10px;font:inherit;white-space:nowrap}
+button:active{background:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc)}
+#play{background:#2e7d32}#play.on{background:#c62828}
+#view{position:relative;min-height:0}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#hint{position:absolute;left:8px;bottom:6px;color:var(--dim);pointer-events:none}
+#zoom{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:6px}
+#side{display:flex;flex-direction:column;background:var(--panel);border-top:1px solid var(--line);min-height:0}
+#tabs{display:flex;border-bottom:1px solid var(--line)}
+#tabs button{flex:1;border:0;border-radius:0;background:none;color:var(--dim)}
+#tabs button.on{color:var(--txt);box-shadow:inset 0 -2px var(--acc);background:none}
+.pane{display:none;overflow:auto;padding:8px;flex:1}
+.pane.on{display:block}
+.row{padding:7px 8px;border-radius:4px}
+.row.sel{background:var(--acc)}
+.f{display:grid;grid-template-columns:70px 1fr 1fr 1fr;gap:5px;align-items:center;margin-bottom:6px}
+.f label{color:var(--dim)}
+input[type=number],input[type=text]{width:100%;background:#1a1b1e;color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:6px}
+input[type=color]{width:100%;height:30px;border:0;background:none}
+textarea{width:100%;height:100%;background:#1a1b1e;color:#b5e8a4;border:1px solid var(--line);border-radius:4px;font:12px ui-monospace,monospace;padding:8px}
+@media(min-width:800px){#app{grid-template-rows:auto 1fr;grid-template-columns:1fr 340px}#bar{grid-column:1/3}#side{border-top:0;border-left:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="bar">
+    <button id="play">Main</button>
+    <button data-add="Block">+ Balok</button>
+    <button data-add="Ball">+ Bola</button>
+    <button data-add="Cylinder">+ Silinder</button>
+    <button id="dup">Gandakan</button>
+    <button id="del">Hapus</button>
+    <button id="save">Simpan</button>
+    <button id="load">Muat</button>
+    <button id="lua">Ekspor Lua</button>
+    <button id="run">Jalankan Luau</button>
+    <button id="pub">Publikasikan</button>
+    <button id="rr">Jalankan di Roblox</button>
+  </div>
+  <div id="view"><canvas id="c"></canvas>
+    <div id="zoom"><button id="zi">+</button><button id="zo">&minus;</button></div>
+    <div id="hint">Seret part untuk memindahkan. Seret area kosong untuk memutar kamera. Cubit untuk zoom.</div>
+  </div>
+  <div id="side">
+    <div id="tabs"><button class="on" data-t="ex">Penjelajah</button><button data-t="pr">Properti</button><button data-t="sc">Skrip</button><button data-t="pb">Publikasi</button><button data-t="out">Lua</button></div>
+    <div class="pane on" id="ex"></div>
+    <div class="pane" id="pr"></div>
+    <div class="pane" id="sc">
+      <textarea id="src" spellcheck="false" style="height:150px;color:var(--txt)">print("Halo dari Luau")
+local t = {}
+for i = 1, 5 do t[#t + 1] = i * i end
+print(table.concat(t, ", "))</textarea>
+      <pre id="log" style="margin:6px 0 0;white-space:pre-wrap;color:#b5e8a4">Tekan Jalankan Luau. Jalankan Luau adalah Luau biasa; Jalankan di Roblox punya workspace dan Instance asli.</pre>
+    </div>
+    <div class="pane" id="pb">
+      <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><button id="si">Masuk dengan Roblox</button><button id="so" style="display:none">Keluar</button><span id="who" style="color:var(--dim)">Memeriksa...</span></div>
+      <div class="f"><label>Universe ID</label><input type="text" id="uid" inputmode="numeric" style="grid-column:2/5"></div>
+      <div class="f"><label>Place ID</label><input type="text" id="pid" inputmode="numeric" style="grid-column:2/5"></div>
+      <div class="f"><label>Kunci API</label><input type="password" id="key" autocomplete="off" placeholder="hanya jika belum masuk" style="grid-column:2/5"></div>
+      <button id="go">Publikasikan place</button>
+      <p id="pst" style="color:var(--dim)">Jalankan di Roblox memakai versi terakhir yang dipublikasikan, jadi publikasikan dulu.</p>
+    </div>
+    <div class="pane" id="out"><textarea id="code" readonly placeholder="Tekan Ekspor Lua untuk membuat skrip untuk Roblox Studio."></textarea></div>
+  </div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=s=>document.querySelector(s);
+const canvas=$('#c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x87b6e0);
+const cam=new THREE.PerspectiveCamera(60,1,.1,500);
+scene.add(new THREE.HemisphereLight(0xffffff,0x556677,.9));
+const sun=new THREE.DirectionalLight(0xffffff,.8);sun.position.set(30,50,20);scene.add(sun);
+
+// ---- orbit camera ----
+const orb={t:new THREE.Vector3(0,2,0),th:.8,ph:1.0,r:28};
+function placeCam(){const s=Math.sin(orb.ph);cam.position.set(orb.t.x+orb.r*s*Math.sin(orb.th),orb.t.y+orb.r*Math.cos(orb.ph),orb.t.z+orb.r*s*Math.cos(orb.th));cam.lookAt(orb.t)}
+function resize(){const v=$('#view');renderer.setSize(v.clientWidth,v.clientHeight,false);cam.aspect=v.clientWidth/v.clientHeight;cam.updateProjectionMatrix()}
+addEventListener('resize',resize);
+
+// ---- parts ----
+const parts=[];let sel=null,playing=false,snap=null,n=0;
+const geo={Block:new THREE.BoxGeometry(1,1,1),Ball:new THREE.SphereGeometry(.5,24,16),Cylinder:new THREE.CylinderGeometry(.5,.5,1,24)};
+function addPart(type,o={}){
+  const m=new THREE.Mesh(geo[type],new THREE.MeshLambertMaterial({color:o.color||0xa0a4ab}));
+  const p={name:o.name||type+(++n),type,mesh:m,anchored:o.anchored!==false,vy:0};
+  m.userData.part=p;
+  m.scale.set(...(o.size||[4,1,2]));m.position.set(...(o.pos||[0,.5,0]));
+  scene.add(m);parts.push(p);select(p);return p;
+}
+function removePart(p){scene.remove(p.mesh);parts.splice(parts.indexOf(p),1);if(sel===p)select(null)}
+
+// ---- UI ----
+function select(p){sel=p;drawEx();drawPr()}
+function drawEx(){
+  $('#ex').innerHTML='<div style="color:var(--dim);padding:4px 8px">Workspace</div>';
+  parts.forEach(p=>{const d=document.createElement('div');d.className='row'+(p===sel?' sel':'');d.textContent=p.name+'  ('+p.type+')';d.onclick=()=>select(p);$('#ex').appendChild(d)});
+}
+function vec3Row(label,v,get,set,step){
+  return `<div class="f"><label>${{Position:'Posisi',Size:'Ukuran'}[label]}</label>${['x','y','z'].map(a=>`<input type="number" step="${step}" data-v="${label}.${a}" value="${(+get()[a]).toFixed(2)}">`).join('')}</div>`;
+}
+function drawPr(){
+  const el=$('#pr');
+  if(!sel){el.innerHTML='<p style="color:var(--dim)">Pilih part untuk mengeditnya.</p>';return}
+  const m=sel.mesh;
+  el.innerHTML=`<div class="f"><label>Nama</label><input type="text" id="pn" value="${sel.name}" style="grid-column:2/5"></div>
+  ${vec3Row('Position',0,()=>m.position,0,.5)}${vec3Row('Size',0,()=>m.scale,0,.5)}
+  <div class="f"><label>Putar Y</label><input type="number" step="15" id="pry" value="${(m.rotation.y*180/Math.PI).toFixed(0)}" style="grid-column:2/5"></div>
+  <div class="f"><label>Warna</label><input type="color" id="pc" value="#${m.material.color.getHexString()}" style="grid-column:2/5"></div>
+  <div class="f"><label>Dikunci</label><input type="checkbox" id="pa" ${sel.anchored?'checked':''}></div>`;
+  $('#pn').oninput=e=>{sel.name=e.target.value;drawEx()};
+  $('#pc').oninput=e=>m.material.color.set(e.target.value);
+  $('#pa').onchange=e=>sel.anchored=e.target.checked;
+  $('#pry').oninput=e=>m.rotation.y=(+e.target.value)*Math.PI/180;
+  el.querySelectorAll('[data-v]').forEach(i=>i.oninput=()=>{
+    const[k,a]=i.dataset.v.split('.');const val=parseFloat(i.value);if(isNaN(val))return;
+    (k==='Position'?m.position:m.scale)[a]=k==='Size'?Math.max(.1,val):val;
+  });
+}
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#tabs button,.pane').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');$('#'+b.dataset.t).classList.add('on');
+});
+document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{if(!playing){addPart(b.dataset.add,{pos:[0,5,0],size:b.dataset.add==='Block'?[4,1,2]:[2,2,2]})}});
+$('#del').onclick=()=>{if(sel&&!playing)removePart(sel)};
+$('#dup').onclick=()=>{if(sel&&!playing){const m=sel.mesh;addPart(sel.type,{color:m.material.color.getHex(),size:m.scale.toArray(),pos:[m.position.x+1,m.position.y,m.position.z+1],anchored:sel.anchored,name:sel.name})}};
+$('#zi').onclick=()=>{orb.r=Math.max(4,orb.r*.8)};
+$('#zo').onclick=()=>{orb.r=Math.min(150,orb.r*1.25)};
+
+// ---- save / load / export ----
+function serialize(){return parts.map(p=>({name:p.name,type:p.type,anchored:p.anchored,color:p.mesh.material.color.getHex(),pos:p.mesh.position.toArray(),size:p.mesh.scale.toArray(),ry:p.mesh.rotation.y}))}
+$('#save').onclick=()=>{try{localStorage.setItem('pocketstudio',JSON.stringify(serialize()));$('#hint').textContent='Tersimpan.'}catch(e){$('#hint').textContent='Gagal menyimpan: '+e.message}};
+$('#load').onclick=()=>{
+  if(playing)return;let d;try{d=JSON.parse(localStorage.getItem('pocketstudio')||'null')}catch(e){}
+  if(!d){$('#hint').textContent='Belum ada yang tersimpan.';return}
+  [...parts].forEach(removePart);d.forEach(o=>{const p=addPart(o.type,o);p.mesh.rotation.y=o.ry||0});select(null);$('#hint').textContent='Dimuat.';
+};
+$('#lua').onclick=()=>{
+  const f=v=>v.map(x=>+x.toFixed(2)).join(', ');
+  let s='-- Generated by PocketStudio. Paste into a Script in Roblox Studio.\n';
+  parts.forEach(p=>{const m=p.mesh,c=m.material.color,cy=p.type==='Cylinder',sz=m.scale.toArray();if(cy)sz.unshift(sz.splice(1,1)[0]);
+    s+=`do local p=Instance.new("Part")\n  p.Name="${p.name.replace(/"/g,'')}"\n  p.Size=Vector3.new(${f(sz)})\n  p.CFrame=CFrame.new(${f(m.position.toArray())})*CFrame.Angles(0,math.rad(${(m.rotation.y*180/Math.PI).toFixed(0)}),${cy?'math.rad(90)':0})\n  p.Color=Color3.fromRGB(${Math.round(c.r*255)},${Math.round(c.g*255)},${Math.round(c.b*255)})\n  p.Anchored=${p.anchored}\n`;
+    if(p.type==='Ball')s+='  p.Shape=Enum.PartType.Ball\n';
+    if(p.type==='Cylinder')s+='  p.Shape=Enum.PartType.Cylinder\n';
+    s+='  p.Parent=workspace end\n';});
+  $('#code').value=s;$('[data-t=out]').click();
+};
+
+// ---- play mode (simple gravity) ----
+$('#play').onclick=function(){
+  playing=!playing;this.classList.toggle('on',playing);this.textContent=playing?'Berhenti':'Main';
+  if(playing){snap=parts.map(p=>p.mesh.position.clone());parts.forEach(p=>p.vy=0)}
+  else parts.forEach((p,i)=>{if(snap[i]){p.mesh.position.copy(snap[i]);p.vy=0}});
+  drawPr();
+};
+function physics(dt){
+  parts.forEach(p=>{
+    if(p.anchored)return;
+    const m=p.mesh;p.vy-=60*dt;m.position.y+=p.vy*dt;
+    const hx=m.scale.x/2,hz=m.scale.z/2,hy=m.scale.y/2;
+    parts.forEach(o=>{
+      if(o===p)return;const q=o.mesh,top=q.position.y+q.scale.y/2;
+      if(Math.abs(m.position.x-q.position.x)<hx+q.scale.x/2&&Math.abs(m.position.z-q.position.z)<hz+q.scale.z/2&&
+         m.position.y-hy<top&&m.position.y-hy>top-1.2&&p.vy<=0){m.position.y=top+hy;p.vy=0}
+    });
+    if(m.position.y<-100){m.position.set(0,20,0);p.vy=0}
+  });
+}
+
+// ---- pointer input: drag part / orbit / pinch ----
+const ray=new THREE.Raycaster(),ptrs=new Map();let drag=null,pinch=0;
+function ndc(e){const r=canvas.getBoundingClientRect();return new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1)}
+canvas.addEventListener('pointerdown',e=>{
+  canvas.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(ptrs.size===2){drag=null;const[a,b]=[...ptrs.values()];pinch=Math.hypot(a.x-b.x,a.y-b.y);return}
+  ray.setFromCamera(ndc(e),cam);
+  const hit=playing?[]:ray.intersectObjects(parts.map(p=>p.mesh))[0];
+  if(hit){const p=hit.object.userData.part;select(p);
+    const plane=new THREE.Plane(new THREE.Vector3(0,1,0),-hit.object.position.y);
+    const pt=new THREE.Vector3();ray.ray.intersectPlane(plane,pt);
+    drag={p,plane,off:hit.object.position.clone().sub(pt)};
+  }else drag={orbit:true};
+});
+canvas.addEventListener('pointermove',e=>{
+  const last=ptrs.get(e.pointerId);if(!last)return;
+  const dx=e.clientX-last.x,dy=e.clientY-last.y;last.x=e.clientX;last.y=e.clientY;
+  if(ptrs.size===2){const[a,b]=[...ptrs.values()];const d=Math.hypot(a.x-b.x,a.y-b.y);orb.r=Math.min(150,Math.max(4,orb.r*pinch/d));pinch=d;return}
+  if(!drag)return;
+  if(drag.orbit){orb.th-=dx*.01;orb.ph=Math.min(1.5,Math.max(.1,orb.ph-dy*.01))}
+  else{ray.setFromCamera(ndc(e),cam);const pt=new THREE.Vector3();
+    if(ray.ray.intersectPlane(drag.plane,pt)){pt.add(drag.off);
+      drag.p.mesh.position.x=Math.round(pt.x*2)/2;drag.p.mesh.position.z=Math.round(pt.z*2)/2;drawPr()}}
+});
+const up=e=>{ptrs.delete(e.pointerId);drag=null};
+canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',up);
+canvas.addEventListener('wheel',e=>{e.preventDefault();orb.r=Math.min(150,Math.max(4,orb.r*(1+Math.sign(e.deltaY)*.1)))},{passive:false});
+
+// ---- Luau + publish (needs server.py) ----
+const api=(u,b)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json','X-PS':'1'},body:JSON.stringify(b)}).then(r=>r.json());
+let cred=null;
+$('#run').onclick=async()=>{$('[data-t=sc]').click();$('#log').textContent='Menjalankan...';
+  try{const r=await api('/api/run',{code:$('#src').value});$('#log').textContent=(r.stdout||'')+(r.stderr||'')+(r.error||'')||'(tidak ada output)'}
+  catch(e){$('#log').textContent='Server tidak terjangkau. Jalankan dengan: python3 server.py'}};
+const ids=()=>({universeId:$('#uid').value.trim(),placeId:$('#pid').value.trim(),apiKey:$('#key').value.trim()});
+let me={};
+const need=(d,el)=>{if(!/^\d+$/.test(d.universeId)||!/^\d+$/.test(d.placeId)){el.textContent='Isi Universe ID dan Place ID (angka) di tab Publikasi.';return true}
+  if(!me.signedIn&&!d.apiKey){el.textContent='Masuk dengan Roblox atau isi kunci API di tab Publikasi.';return true}return false};
+fetch('/api/me').then(r=>r.json()).then(m=>{me=m;
+  $('#who').textContent=m.signedIn?'Masuk sebagai '+m.name:(m.configured?'Belum masuk':'OAuth belum dikonfigurasi di server');
+  $('#si').style.display=m.signedIn?'none':'';$('#so').style.display=m.signedIn?'':'none';$('#si').disabled=!m.configured;
+  if(location.hash==='#publish')$('[data-t=pb]').click()}).catch(()=>{$('#who').textContent='Server tidak terjangkau'});
+$('#si').onclick=()=>{location.href='/auth/login'};
+$('#so').onclick=async()=>{await api('/auth/logout',{});location.reload()};
+$('#pub').onclick=()=>$('[data-t=pb]').click();
+$('#go').onclick=async()=>{const d=ids(),st=$('#pst');if(need(d,st))return;st.textContent='Memublikasikan...';
+  try{const r=await api('/api/publish',{...d,parts:serialize(),script:$('#src').value});
+    st.textContent=r.error?('Gagal: '+r.error):('Dipublikasikan sebagai versi '+r.versionNumber+'. Jalankan di Roblox sekarang melihat part ini.')}
+  catch(e){st.textContent='Server tidak terjangkau.'}};
+$('#rr').onclick=async()=>{const d=ids(),lg=$('#log');$('[data-t=sc]').click();if(need(d,lg))return;
+  lg.textContent='Menjalankan di dalam Roblox (versi terakhir yang dipublikasikan)...';
+  try{const r=await api('/api/cloudrun',{...d,code:$('#src').value});
+    if(r.error&&!r.state){lg.textContent='Gagal: '+r.error;return}
+    lg.textContent=[r.state,...(r.logs||[]),...(r.results||[]).map(x=>'hasil: '+JSON.stringify(x)),r.error?'error: '+r.error:''].filter(Boolean).join('\n')}
+  catch(e){lg.textContent='Server tidak terjangkau.'}};
+
+// ---- start ----
+addPart('Block',{name:'Baseplate',color:0x4caf50,size:[64,1,64],pos:[0,-.5,0]});
+addPart('Block',{color:0xe53935,size:[4,1,4],pos:[0,6,0],anchored:false});
+select(null);resize();
+let t0=performance.now();
+(function loop(t){requestAnimationFrame(loop);const dt=Math.min(.05,(t-t0)/1000);t0=t;
+  if(playing)physics(dt);
+  parts.forEach(p=>{p.mesh.material.emissive.setHex(p===sel&&!playing?0x113355:0)});
+  placeCam();renderer.render(scene,cam)})(t0);
+</script>
+</body>
+</html>
